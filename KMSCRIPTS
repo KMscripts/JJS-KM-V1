@@ -1,0 +1,343 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local player = Players.LocalPlayer
+local mouse = player:GetMouse()
+local camera = Workspace.CurrentCamera
+
+-- Script state
+local scriptEnabled = false
+local autoBlockEnabled = false
+local blackFlashEnabled = false
+local lockOnEnabled = false
+
+-- Lock On Variables
+local lockOnTarget = nil
+local fovRadius = 150
+local targetTeamCheck = false
+
+-- Character tracking
+local character = nil
+local humanoid = nil
+local rootPart = nil
+
+-- GUI Creation
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "JJSCheatGUI"
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 48, 0, 48)
+MainFrame.Position = UDim2.new(0.5, -24, 0.5, -24)
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 10)
+MainCorner.Parent = MainFrame
+
+-- Drag functionality (FIXED)
+local function makeDraggable(frame)
+    local dragging = false
+    local dragStart = nil
+    local startPos = nil
+    
+    frame.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement and dragging then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+end
+
+makeDraggable(MainFrame)
+
+-- KM Toggle Button
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Name = "ToggleButton"
+ToggleButton.Size = UDim2.new(1, 0, 1, 0)
+ToggleButton.Position = UDim2.new(0, 0, 0, 0)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+ToggleButton.Text = "KM"
+ToggleButton.TextColor3 = Color3.fromRGB(255, 50, 50)
+ToggleButton.TextScaled = true
+ToggleButton.Font = Enum.Font.GothamBold
+ToggleButton.BorderSizePixel = 0
+ToggleButton.Parent = MainFrame
+
+local ButtonCorner = Instance.new("UICorner")
+ButtonCorner.CornerRadius = UDim.new(0, 10)
+ButtonCorner.Parent = ToggleButton
+
+-- Smooth animation toggle (FIXED)
+local function animateToggle(open)
+    local targetPos = open and UDim2.new(0.5, -175, 0.5, -150) or UDim2.new(0.5, -24, 0.5, -24)
+    local targetSize = open and UDim2.new(0, 350, 0, 300) or UDim2.new(0, 48, 0, 48)
+    
+    TweenService:Create(ToggleButton, TweenInfo.new(0.4, Enum.EasingStyle.Back), {TextColor3 = open and Color3.fromRGB(50, 255, 50) or Color3.fromRGB(255, 50, 50)}):Play()
+    TweenService:Create(MainFrame, TweenInfo.new(0.4, Enum.EasingStyle.Back), {Size = targetSize, Position = targetPos}):Play()
+end
+
+ToggleButton.MouseButton1Click:Connect(function()
+    scriptEnabled = not scriptEnabled
+    animateToggle(scriptEnabled)
+end)
+
+-- Create Toggle Function (FIXED positioning)
+local function createToggle(parent, name, posY, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -40, 0, 45)
+    frame.Position = UDim2.new(0, 20, 0, posY)
+    frame.BackgroundTransparency = 1
+    frame.Visible = scriptEnabled -- Initially hidden
+    frame.Parent = parent
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.65, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextScaled = true
+    label.Font = Enum.Font.GothamSemibold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+    
+    local switchBg = Instance.new("Frame")
+    switchBg.Size = UDim2.new(0, 60, 0, 28)
+    switchBg.Position = UDim2.new(0.7, 0, 0, 8)
+    switchBg.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    switchBg.Parent = frame
+    
+    local switchCorner = Instance.new("UICorner")
+    switchCorner.CornerRadius = UDim.new(0, 14)
+    switchCorner.Parent = switchBg
+    
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 24, 0, 24)
+    knob.Position = UDim2.new(0, 2, 0, 2)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+    knob.Parent = switchBg
+    
+    local knobCorner = Instance.new("UICorner")
+    knobCorner.CornerRadius = UDim.new(0, 12)
+    knobCorner.Parent = knob
+    
+    local toggled = false
+    switchBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            toggled = not toggled
+            local knobPos = toggled and UDim2.new(0, 34, 0, 2) or UDim2.new(0, 2, 0, 2)
+            local color = toggled and Color3.fromRGB(50, 255, 50) or Color3.fromRGB(255, 50, 50)
+            TweenService:Create(knob, TweenInfo.new(0.2, Enum.EasingStyle.Quart), {Position = knobPos, BackgroundColor3 = color}):Play()
+            callback(toggled)
+        end
+    end)
+end
+
+-- Create toggles
+local autoToggle, blackToggle, lockToggle
+autoToggle = createToggle(MainFrame, "Auto Block", 70, function(state) autoBlockEnabled = state end)
+blackToggle = createToggle(MainFrame, "Black Flash", 120, function(state) blackFlashEnabled = state end)
+lockToggle = createToggle(MainFrame, "Lock On", 170, function(state) lockOnEnabled = state end)
+
+-- Character Setup (FIXED)
+local function setupCharacter(char)
+    character = char
+    humanoid = char:WaitForChild("Humanoid")
+    rootPart = char:WaitForChild("HumanoidRootPart")
+end
+
+if player.Character then
+    setupCharacter(player.Character)
+end
+
+player.CharacterAdded:Connect(setupCharacter)
+
+-- Drawing objects for FOV/Target (FIXED - requires Drawing library or use GUI)
+local fovGui = Instance.new("Frame")
+fovGui.Size = UDim2.new(0, fovRadius*2, 0, fovRadius*2)
+fovGui.Position = UDim2.new(0.5, -fovRadius, 0.5, -fovRadius)
+fovGui.BackgroundTransparency = 1
+fovGui.Parent = ScreenGui
+
+local fovCircle = Instance.new("Frame")
+fovCircle.Size = UDim2.new(1, 0, 1, 0)
+fovCircle.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+fovCircle.BackgroundTransparency = 0.7
+fovCircle.BorderSizePixel = 3
+fovCircle.BorderColor3 = Color3.fromRGB(255, 255, 255)
+fovCircle.Parent = fovGui
+fovCircle.Visible = false
+
+local fovCorner = Instance.new("UICorner")
+fovCorner.CornerRadius = UDim.new(1, 0)
+fovCorner.Parent = fovCircle
+
+local targetGui = Instance.new("Frame")
+targetGui.Size = UDim2.new(0, 50, 0, 50)
+targetGui.BackgroundTransparency = 1
+targetGui.Parent = ScreenGui
+targetGui.Visible = false
+
+local targetCircle = Instance.new("Frame")
+targetCircle.Size = UDim2.new(1, 0, 1, 0)
+targetCircle.Position = UDim2.new(0, 0, 0, 0)
+targetCircle.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+targetCircle.BackgroundTransparency = 0.3
+targetCircle.BorderSizePixel = 4
+targetCircle.BorderColor3 = Color3.fromRGB(255, 255, 255)
+targetCircle.Parent = targetGui
+
+local targetCorner = Instance.new("UICorner")
+targetCorner.CornerRadius = UDim.new(1, 0)
+targetCorner.Parent = targetCircle
+
+-- Find Best Target Function (FIXED)
+local function getBestTarget()
+    if not character or not rootPart or not camera then return nil end
+    
+    local bestTarget = nil
+    local shortestDistance = math.huge
+    local center = Vector2.new(camera.ViewportSize.X/2, camera.ViewportSize.Y/2)
+    
+    for _, otherPlayer in pairs(Players:GetPlayers()) do
+        if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("HumanoidRootPart") and otherPlayer.Character:FindFirstChild("Humanoid") and otherPlayer.Character.Humanoid.Health > 0 then
+            local targetRoot = otherPlayer.Character.HumanoidRootPart
+            local screenPos, onScreen = camera:WorldToViewportPoint(targetRoot.Position)
+            
+            if onScreen then
+                local screenPoint = Vector2.new(screenPos.X, screenPos.Y)
+                local distance = (screenPoint - center).Magnitude
+                
+                if distance < fovRadius and distance < shortestDistance then
+                    shortestDistance = distance
+                    bestTarget = otherPlayer
+                end
+            end
+        end
+    end
+    
+    return bestTarget
+end
+
+-- Lock On Aimbot (FIXED)
+local function lockOnAimbot()
+    if not lockOnEnabled or not scriptEnabled or not character then 
+        fovCircle.Visible = false
+        targetGui.Visible = false
+        lockOnTarget = nil
+        return 
+    end
+    
+    lockOnTarget = getBestTarget()
+    fovCircle.Visible = true
+    
+    if lockOnTarget and lockOnTarget.Character and lockOnTarget.Character:FindFirstChild("HumanoidRootPart") then
+        local targetRoot = lockOnTarget.Character.HumanoidRootPart
+        local screenPos, onScreen = camera:WorldToViewportPoint(targetRoot.Position)
+        
+        if onScreen then
+            targetGui.Position = UDim2.new(0, screenPos.X - 25, 0, screenPos.Y - 25)
+            targetGui.Visible = true
+            
+            -- Smooth camera lock
+            local targetCFrame = CFrame.lookAt(camera.CFrame.Position, targetRoot.Position)
+            camera.CFrame = camera.CFrame:Lerp(targetCFrame, 0.15)
+        else
+            targetGui.Visible = false
+        end
+    else
+        targetGui.Visible = false
+    end
+end
+
+-- Auto Block (FIXED)
+local function autoBlock()
+    if not autoBlockEnabled or not scriptEnabled or not character or not rootPart then return end
+    
+    for _, obj in pairs(Workspace:GetChildren()) do
+        if obj:IsA("Model") and obj ~= character and obj:FindFirstChild("HumanoidRootPart") and obj:FindFirstChild("Humanoid") and obj.Humanoid.Health > 0 then
+            local distance = (rootPart.Position - obj.HumanoidRootPart.Position).Magnitude
+            if distance < 40 then
+                VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.B, false, game)
+                task.wait(0.1)
+                VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.B, false, game)
+                task.wait(0.1)
+                break -- Only block once per cycle
+            end
+        end
+    end
+end
+
+-- Black Flash (FIXED)
+local function blackFlashChain()
+    if not blackFlashEnabled or not scriptEnabled or not character or not rootPart then return end
+    
+    local target = lockOnTarget or getBestTarget()
+    if not target or not target.Character or not target.Character:FindFirstChild("HumanoidRootPart") then return end
+    
+    local targetRoot = target.Character.HumanoidRootPart
+    local backPos = targetRoot.Position - (targetRoot.CFrame.LookVector * 10)
+    
+    if (rootPart.Position - backPos).Magnitude < 20 then
+        -- Smooth dash behind
+        local bodyVelocity = Instance.new("BodyVelocity")
+        bodyVelocity.MaxForce = Vector3.new(4000, 0, 4000)
+        bodyVelocity.Velocity = (backPos - rootPart.Position).Unit * 100
+        bodyVelocity.Parent = rootPart
+        game:GetService("Debris"):AddItem(bodyVelocity, 0.3)
+        
+        task.wait(0.1)
+        -- Fist combo
+        for i = 1, 3 do
+            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.F, false, game)
+            task.wait(0.05)
+            VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.F, false, game)
+            task.wait(0.1)
+        end
+    end
+end
+
+-- Toggle visibility when main toggle changes
+ToggleButton.MouseButton1Click:Connect(function()
+    local vis = {autoToggle, blackToggle, lockToggle}
+    for _, toggle in pairs(vis) do
+        if toggle then toggle.Visible = scriptEnabled end
+    end
+end)
+
+-- MAIN LOOP (FIXED)
+local mainConnection = RunService.Heartbeat:Connect(function()
+    pcall(function()
+        if scriptEnabled then
+            lockOnAimbot()
+            autoBlock()
+            blackFlashChain()
+        end
+    end)
+end)
+
+print("🔥 JJS FULL CHEAT LOADED! Click KM to toggle | Drag to move")
+print("Red FOV circle + Green target = Lock On active!")
